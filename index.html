@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>部品確認 Gemini試験 ver.2026.12.15-10</title>
+<title>部品確認 Gemini試験 ver.2026.12.15-12</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:"Meiryo","Yu Gothic",sans-serif;background:#eef1f4;color:#222;text-wrap:pretty}
@@ -129,31 +129,12 @@ td input[type=text],td select{height:36px;font-size:14px;min-width:90px}
   </div>
   <div class="row">
     <label class="btn" id="camApp">📷 カメラアプリで撮る<input type="file" id="shotCam" accept="image/*" capture="environment"></label>
-    <button id="camOn">画面内のカメラを起動</button>
-    <select id="camSel" hidden></select>
-    <button class="sub" id="camOff" hidden>カメラを止める</button>
-  </div>
-  <div class="camWrap" id="camWrap" hidden>
-    <video id="cam" playsinline muted autoplay></video>
-    <div class="guide"></div>
-  </div>
-  <div class="row">
-    <button id="snap" hidden>● 撮影する</button>
   </div>
   <div class="row">
     <label class="auto" id="autoWrap"><input type="checkbox" id="auto" checked> 撮影したらすぐ判定する</label>
+    <label class="auto"><input type="checkbox" id="beep" checked> 結果の音</label>
   </div>
-  <div id="watchBox" hidden>
-    <div class="row">
-      <label class="auto"><input type="checkbox" id="watch" checked> 部品が映ったら自動で判定する（ボタン不要）</label>
-      <select id="watchSens" title="検知の感度"><option value="hi">感度：高（小さい部品）</option><option value="mid" selected>感度：標準</option><option value="lo">感度：低（誤検知が多いとき）</option></select>
-      <label class="auto"><input type="checkbox" id="beep" checked> 結果の音</label>
-      <button class="sub" id="rebase">空の状態を撮り直す</button>
-    </div>
-    <div id="watchSt" class="watchSt w0">自動判定：オフ</div>
-    <div class="cap">使い方：最初に<b>何も置いていない状態</b>でカメラを起動 → 部品を枠（点線）の中に置く → 静止したら自動で撮影・判定 → 部品を外すと次の待機に戻ります。手で持っている間は撮影しません。</div>
-  </div>
-  <div class="cap" id="camMsg">「カメラアプリで撮る」は、スマホ標準のカメラで撮ります（ファイルを直接開いても使えます）。「画面内のカメラ」は、https（GitHub Pages）で開いたときに使えます。</div>
+  <div class="cap" id="camMsg">「カメラアプリで撮る」を押すと、スマホ標準のカメラが開きます。撮って確認（✔）を押すと、そのまま判定します（ファイルを直接開いても使えます）。</div>
   <div class="row">
     <label class="f">または写真ファイルを選ぶ<input type="file" id="shot" accept="image/*"></label>
   </div>
@@ -178,7 +159,7 @@ td input[type=text],td select{height:36px;font-size:14px;min-width:90px}
 
 <script>
 'use strict';
-const VER = 'ver.2026.12.15-10';
+const VER = 'ver.2026.12.15-12';
 document.getElementById('ver').textContent = VER;
 
 /* ============ 端末内の見本保存（IndexedDB。キーは入れない） ============ */
@@ -316,111 +297,6 @@ function camMsg(t, err){
   const m = $('camMsg'); m.textContent = t;
   m.className = err ? 'danger' : 'cap';
 }
-function camEnv(){
-  // よくある原因を先に調べる
-  if (window.self !== window.top) return 'アプリ内のプレビュー（枠の中）で開いているため、カメラが使えません。ファイルを保存して、ChromeかEdgeで直接開いてください。';
-  if (window.isSecureContext === false) return 'この開き方（http）ではカメラが使えません。https（GitHub Pages）か、保存したファイルを直接開いてください。';
-  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return 'このブラウザではカメラが使えません。ChromeかEdgeで開いてください。';
-  return '';
-}
-function camShow(on){
-  $('camWrap').hidden = !on; $('snap').hidden = !on; $('camOff').hidden = !on;
-  $('camOn').hidden = on; $('camApp').hidden = on;
-  $('watchBox').hidden = !on;
-}
-function stopCam(){
-  watchStop();
-  if (stream){ stream.getTracks().forEach(t=> t.stop()); stream = null; }
-  $('cam').srcObject = null; camShow(false);
-}
-async function startCam(deviceId){
-  const env = camEnv();
-  if (env){ camMsg('⚠ ' + env, true); return; }
-  camMsg('カメラを起動しています…（許可の確認が出たら「許可」を押してください）');
-  if (stream){ stream.getTracks().forEach(t=> t.stop()); stream = null; }
-  const size = {width: {ideal: 1280}, height: {ideal: 720}};
-  const video = deviceId ? Object.assign({deviceId: {exact: deviceId}}, size) : Object.assign({facingMode: {ideal: 'environment'}}, size);
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({video, audio: false});
-    $('cam').srcObject = stream; await $('cam').play();
-    camShow(true);
-    camMsg('部品を枠の中に入れます。自動判定がオンなら、静止すると自動で撮影・判定します（オフなら「撮影する」を押します）。');
-    watchStart();
-    // 複数カメラがあるときは選べるようにする（許可後でないと名前が出ない）
-    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d=> d.kind === 'videoinput');
-    const sel = $('camSel'); const cur = stream.getVideoTracks()[0].getSettings().deviceId;
-    sel.innerHTML = '';
-    devs.forEach((d, i)=>{ const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || ('カメラ' + (i + 1)); if (d.deviceId === cur) o.selected = true; sel.appendChild(o); });
-    sel.hidden = devs.length < 2;
-  } catch(e){
-    stopCam();
-    const why = e.name === 'NotAllowedError' ? 'カメラの使用が許可されていません。アドレス欄の鍵（カメラ）マークから許可に変えて、ページを読み込み直してください。'
-      : e.name === 'NotFoundError' ? 'カメラが見つかりません（カメラのないPC、または無効になっています）。'
-      : e.name === 'NotReadableError' ? '別のアプリ（Teams・Zoomなど）がカメラを使っています。閉じてからやり直してください。'
-      : e.name === 'OverconstrainedError' ? 'このカメラは指定の設定に対応していません。' : 'カメラを起動できません。';
-    camMsg('⚠ ' + why + '（種類：' + e.name + '）', true);
-  }
-}
-$('camOn').onclick = ()=>{ startCam().catch(e=> camMsg('⚠ 予期しないエラー：' + (e && e.message), true)); };
-// 開いた時点で、カメラが使えない環境なら先に知らせる
-(function(){ const env = camEnv(); if (env) camMsg('⚠ ' + env, true); })();
-$('camOff').onclick = stopCam;
-$('camSel').onchange = (e)=> startCam(e.target.value);
-document.addEventListener('visibilitychange', ()=>{ if (document.hidden) stopCam(); });
-
-$('snap').onclick = ()=> snapNow();
-function snapNow(){
-  const v = $('cam');
-  if (!v.videoWidth){ camMsg('映像がまだ出ていません。少し待ってください。'); return false; }
-  const s = Math.min(1, 1024 / Math.max(v.videoWidth, v.videoHeight));
-  const c = document.createElement('canvas');
-  c.width = Math.round(v.videoWidth * s); c.height = Math.round(v.videoHeight * s);
-  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-  shotUrl = c.toDataURL('image/jpeg', 0.8);
-  $('preview').innerHTML = '';
-  const im = document.createElement('img'); im.src = shotUrl; $('preview').appendChild(im);
-  $('resultArea').innerHTML = '';
-  updateGo();
-  if ($('auto').checked){
-    if (!$('go').disabled) $('go').click();
-    else camMsg('撮影しました。品番と見本の写真を登録すると、判定できます。');
-  }
-  return true;
-}
-
-/* ============ 部品が映ったら自動で撮影・判定（ボタン不要） ============
-   仕組み：映像を小さく縮めて「空の状態」と比べ、部品が置かれて静止したら1回だけ撮影・判定します。
-   部品を外して空に戻るまで次の判定はしません（二重判定・API無駄づかいの防止）。 */
-const W_W = 64, W_H = 48;
-const SENS = {hi: {px: 18, frac: 0.015}, mid: {px: 25, frac: 0.04}, lo: {px: 35, frac: 0.09}};
-const W_STABLE_MS = 900;   // 部品が静止してから撮るまで
-const W_LEAVE_MS = 700;    // 空に戻ったと見なすまで
-const W_COOLDOWN_MS = 2500; // 判定の最短間隔（無料枠の保護）
-let wTimer = null, wState = 'init', wRef = null, wPrev = null, wStableSince = 0, wEmptySince = 0, wLastJudge = 0, wInitSince = 0;
-const wCv = document.createElement('canvas'); wCv.width = W_W; wCv.height = W_H;
-const wCx = wCv.getContext('2d', {willReadFrequently: true});
-function wFrame(){
-  const v = $('cam'); if (!v.videoWidth) return null;
-  // 点線の枠の中（中央76%）だけを見る
-  const sx = v.videoWidth * 0.12, sy = v.videoHeight * 0.12, sw = v.videoWidth * 0.76, sh = v.videoHeight * 0.76;
-  wCx.drawImage(v, sx, sy, sw, sh, 0, 0, W_W, W_H);
-  const d = wCx.getImageData(0, 0, W_W, W_H).data, g = new Uint8Array(W_W * W_H);
-  for (let i = 0, j = 0; i < d.length; i += 4, j++) g[j] = (d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10;
-  return g;
-}
-function wDiff(a, b, th){  // しきい値を超えて違う画素の割合
-  let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > th) n++;
-  return n / a.length;
-}
-function wSet(cls, text){ const e = $('watchSt'); e.className = 'watchSt ' + cls; e.textContent = text; }
-function watchStop(){ if (wTimer){ clearInterval(wTimer); wTimer = null; } wState = 'init'; wRef = wPrev = null; wSet('w0', '自動判定：オフ'); }
-function watchStart(){
-  if (wTimer){ clearInterval(wTimer); wTimer = null; }
-  wState = 'init'; wRef = wPrev = null; wInitSince = Date.now();
-  if (!$('watch').checked){ wSet('w0', '自動判定：オフ（「撮影する」ボタンで撮ります）'); return; }
-  wSet('w1', '準備中…何も置かずに待ってください');
-  wTimer = setInterval(watchTick, 150);
-}
 function wBeep(kind){
   if (!$('beep').checked) return;
   try {
@@ -432,50 +308,6 @@ function wBeep(kind){
     o.start(t0); o.stop(t0 + f.length * 0.22 + (kind === 'OK' ? 0.2 : 0));
   } catch(e){}
 }
-function watchTick(){
-  if (!stream) return;
-  const f = wFrame(); if (!f) return;
-  const now = Date.now(), sens = SENS[$('watchSens').value] || SENS.mid;
-  if (wState === 'init'){
-    // 映像が落ち着いたら「空の状態」として登録
-    if (wPrev && wDiff(f, wPrev, 12) < 0.01){ if (now - wInitSince > 1200){ wRef = f; wState = 'empty'; wEmptySince = now; wSet('w1', '待機中：部品を枠の中に置いてください'); } }
-    else wInitSince = now;
-    wPrev = f; return;
-  }
-  const present = wDiff(f, wRef, sens.px) > sens.frac;       // 空の状態と違う＝何か置かれた
-  const moving = wPrev ? wDiff(f, wPrev, 14) > 0.012 : true;  // 直前の映像と違う＝動いている
-  wPrev = f;
-  if (wState === 'empty'){
-    if (!present){ // 照明のゆっくりした変化に追従
-      for (let i = 0; i < wRef.length; i++) wRef[i] = wRef[i] * 0.9 + f[i] * 0.1;
-      wStableSince = 0; return;
-    }
-    if (moving){ wStableSince = 0; wSet('w2', '検知：部品を静かに置いてください…'); return; }
-    if (!wStableSince) wStableSince = now;
-    const left = W_STABLE_MS - (now - wStableSince);
-    wSet('w2', '検知：そのまま動かさないで… ' + Math.max(0, left / 1000).toFixed(1) + '秒');
-    if (left <= 0){
-      if (now - wLastJudge < W_COOLDOWN_MS) return;
-      wState = 'judged'; wLastJudge = now; wEmptySince = 0;
-      if (snapNow()){
-        if ($('go').disabled && !busy) wSet('w3', '撮影しました。品番と見本を登録すると判定できます。部品を外してください');
-        else { wSet('w1', '判定中…'); }
-      } else { wState = 'empty'; }
-    }
-    return;
-  }
-  if (wState === 'judged'){
-    if (busy){ wSet('w1', '判定中…'); return; }
-    if (!present){
-      if (!wEmptySince) wEmptySince = now;
-      if (now - wEmptySince > W_LEAVE_MS){ wState = 'empty'; wStableSince = 0; wSet('w1', '待機中：次の部品を枠の中に置いてください'); }
-    } else { wEmptySince = 0; wSet('w3', lastResultText() + '　→ 部品を外してください'); }
-  }
-}
-function lastResultText(){ const t = document.querySelector('#resultArea .result .t'); return t ? t.textContent.trim() : '判定済み'; }
-$('watch').onchange = ()=>{ if (stream) watchStart(); };
-$('watchSens').onchange = ()=>{ if (stream) watchStart(); };
-$('rebase').onclick = ()=>{ if (stream){ $('watch').checked = true; watchStart(); } };
 
 function expValue(){ const r = document.querySelector('input[name=exp]:checked'); return (r && r.value !== 'none') ? r.value : ''; }
 function updateGo(){
