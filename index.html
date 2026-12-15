@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>部品確認 Gemini試験 ver.2026.12.15-5</title>
+<title>部品確認 Gemini試験 ver.2026.12.15-7</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:"Meiryo","Yu Gothic",sans-serif;background:#eef1f4;color:#222;text-wrap:pretty}
@@ -36,6 +36,11 @@ button:disabled{background:#aab;cursor:not-allowed}
 .btn{display:inline-flex;align-items:center;height:56px;font-size:18px;font-weight:bold;border-radius:8px;padding:0 20px;cursor:pointer;color:#fff;background:#1f9d55;position:relative;overflow:hidden}
 .btn input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
 .btn[hidden]{display:none}
+.watchSt{font-size:22px;font-weight:bold;text-align:center;padding:12px;border-radius:10px;margin:6px 0;border:3px solid #888;background:#eee}
+.watchSt.w0{background:#eee;border-color:#888;color:#333}
+.watchSt.w1{background:#e8f1ff;border-color:#2b6cb0;color:#16406f}
+.watchSt.w2{background:#fff8d6;border-color:#d9a400;color:#6b5200}
+.watchSt.w3{background:#eee;border-color:#888;color:#333}
 .auto{font-size:16px;display:flex;align-items:center;gap:8px}
 .auto input{width:22px;height:22px}
 .result{border-radius:10px;padding:16px;color:#fff;text-align:center;margin:10px 0}
@@ -53,6 +58,12 @@ tr.ye td{background:#fff4cc}
 .sum div{background:#f4f6f8;border-radius:8px;padding:8px;text-align:center;font-size:13px}
 .sum b{display:block;font-size:26px}
 .sum .bad b{color:#d62828}
+textarea{width:100%;font-size:16px;padding:8px;border:1px solid #9ab;border-radius:6px;font-family:inherit}
+.correct{background:#fff;border:3px solid #2b6cb0;border-radius:10px;padding:12px;margin-top:10px}
+.correct h2{margin:0 0 8px}
+.correct .row button{flex:1;min-width:200px}
+tr.fs td{background:#ffe8cc}
+td input[type=text],td select{height:36px;font-size:14px;min-width:90px}
 .cap{font-size:13px;color:#678}
 </style>
 </head>
@@ -63,7 +74,7 @@ tr.ye td{background:#fff4cc}
 </header>
 <main>
 
-<div class="std">標準作業：①キーを入れる → ②品番を決めて見本写真を登録 → ③「正しい部品／違う部品」を選んで撮影 → ④判定を見る。緑＝同じ／赤＝違う／黄＝判断できない</div>
+<div class="std">標準作業：①キーを入れる → ②品番を決めて見本写真を登録 → ③撮影して判定 → ④「正解」と「内容」を入れる（集計と改善に使う）。緑＝同じ／赤＝違う／黄＝判断できない</div>
 
 <!-- 0 接続 -->
 <div class="card">
@@ -100,16 +111,21 @@ tr.ye td{background:#fff4cc}
   <div class="row">
     <label class="f">送る見本の最大枚数（各グループ）<input type="number" id="maxSamples" value="4" min="1" max="8"></label>
   </div>
+  <h2 style="margin-top:10px">この品番の判定ルール（Geminiへの指示に足します）</h2>
+  <textarea id="rules" rows="4" placeholder="1行に1つ。例：刻印の文字が見本と同じなら同じ部品とする"></textarea>
+  <div class="row"><button class="sub" id="saveRules">ルールを保存</button></div>
+  <div class="cap">判定のあとに入れる「内容」を、「内容を判定ルールに追加」でここへ足せます。ルールは、品番ごとにこの端末の中だけに保存されます。</div>
   <div class="cap">見本はこの端末の中にだけ保存されます（外へは判定のときだけ送ります）。</div>
 </div>
 
 <!-- 2 撮影 -->
 <div class="card">
   <h2>③ 撮影して判定</h2>
-  <div class="cap">まず、いま撮る部品が「正しい部品」か「違う部品（わざと入れた誤品）」かを選びます。選ばないと判定できません。</div>
+  <div class="cap">撮る前に正誤を決める必要はありません。判定のあとで「正解」を入れます（撮る前の思い込みで、記録が間違うのを防ぐため）。</div>
   <div class="exp">
-    <label><input type="radio" name="exp" value="good">正しい部品</label>
-    <label><input type="radio" name="exp" value="bad">違う部品（誤品）</label>
+    <label><input type="radio" name="exp" value="none" checked>あとで決める</label>
+    <label><input type="radio" name="exp" value="good">（参考）正しい部品のつもり</label>
+    <label><input type="radio" name="exp" value="bad">（参考）違う部品のつもり</label>
   </div>
   <div class="row">
     <label class="btn" id="camApp">📷 カメラアプリで撮る<input type="file" id="shotCam" accept="image/*" capture="environment"></label>
@@ -126,6 +142,16 @@ tr.ye td{background:#fff4cc}
   </div>
   <div class="row">
     <label class="auto" id="autoWrap"><input type="checkbox" id="auto" checked> 撮影したらすぐ判定する</label>
+  </div>
+  <div id="watchBox" hidden>
+    <div class="row">
+      <label class="auto"><input type="checkbox" id="watch" checked> 部品が映ったら自動で判定する（ボタン不要）</label>
+      <select id="watchSens" title="検知の感度"><option value="hi">感度：高（小さい部品）</option><option value="mid" selected>感度：標準</option><option value="lo">感度：低（誤検知が多いとき）</option></select>
+      <label class="auto"><input type="checkbox" id="beep" checked> 結果の音</label>
+      <button class="sub" id="rebase">空の状態を撮り直す</button>
+    </div>
+    <div id="watchSt" class="watchSt w0">自動判定：オフ</div>
+    <div class="cap">使い方：最初に<b>何も置いていない状態</b>でカメラを起動 → 部品を枠（点線）の中に置く → 静止したら自動で撮影・判定 → 部品を外すと次の待機に戻ります。手で持っている間は撮影しません。</div>
   </div>
   <div class="cap" id="camMsg">「カメラアプリで撮る」は、スマホ標準のカメラで撮ります（ファイルを直接開いても使えます）。「画面内のカメラ」は、https（GitHub Pages）で開いたときに使えます。</div>
   <div class="row">
@@ -152,7 +178,7 @@ tr.ye td{background:#fff4cc}
 
 <script>
 'use strict';
-const VER = 'ver.2026.12.15-5';
+const VER = 'ver.2026.12.15-7';
 document.getElementById('ver').textContent = VER;
 
 /* ============ 端末内の見本保存（IndexedDB。キーは入れない） ============ */
@@ -213,6 +239,24 @@ let busy = false;
 
 function partNow(){ return $('part').value.trim(); }
 
+/* ============ 品番ごとの判定ルール（この端末の中だけ） ============ */
+let rulesMap = {};
+try { rulesMap = JSON.parse(localStorage.getItem('gtrial_rules') || '{}'); } catch(e){ rulesMap = {}; }
+function saveRulesMap(){ try { localStorage.setItem('gtrial_rules', JSON.stringify(rulesMap)); } catch(e){} }
+function loadRulesBox(){ $('rules').value = rulesMap[partNow()] || ''; }
+$('saveRules').onclick = ()=>{
+  const p = partNow(); if (!p){ alert('先に品番を入力してください'); return; }
+  rulesMap[p] = $('rules').value.trim(); saveRulesMap(); camMsg('この品番の判定ルールを保存しました。');
+};
+function addRule(p, text){
+  text = String(text || '').trim(); if (!p || !text) return false;
+  const cur = (rulesMap[p] || '').split('\n').map(x=>x.trim()).filter(Boolean);
+  if (!cur.includes(text)) cur.push(text);
+  rulesMap[p] = cur.join('\n'); saveRulesMap();
+  if (partNow() === p) loadRulesBox();
+  return true;
+}
+
 async function refreshSamples(){
   samples = await dbAll();
   const parts = [...new Set(samples.map(s=>s.part))];
@@ -246,7 +290,7 @@ async function addFiles(files, group){
 }
 $('addMain').onchange = async (e)=>{ await addFiles(e.target.files, 'main'); e.target.value = ''; };
 $('addSim').onchange = async (e)=>{ await addFiles(e.target.files, 'sim'); e.target.value = ''; };
-$('part').oninput = ()=>{ drawThumbs(); updateGo(); };
+$('part').oninput = ()=>{ drawThumbs(); loadRulesBox(); updateGo(); };
 $('clearKey').onclick = ()=>{ $('key').value = ''; };
 
 async function takeFile(e, autoGo){
@@ -259,7 +303,7 @@ async function takeFile(e, autoGo){
   updateGo();
   if (autoGo && $('auto').checked){
     if (!$('go').disabled) $('go').click();
-    else camMsg('撮影しました。品番・見本・「正しい部品／違う部品」を選ぶと、判定できます。');
+    else camMsg('撮影しました。品番と見本の写真を登録すると、判定できます。');
   }
 }
 $('shot').onchange = (e)=> takeFile(e, false);
@@ -282,8 +326,10 @@ function camEnv(){
 function camShow(on){
   $('camWrap').hidden = !on; $('snap').hidden = !on; $('camOff').hidden = !on;
   $('camOn').hidden = on; $('camApp').hidden = on;
+  $('watchBox').hidden = !on;
 }
 function stopCam(){
+  watchStop();
   if (stream){ stream.getTracks().forEach(t=> t.stop()); stream = null; }
   $('cam').srcObject = null; camShow(false);
 }
@@ -298,7 +344,8 @@ async function startCam(deviceId){
     stream = await navigator.mediaDevices.getUserMedia({video, audio: false});
     $('cam').srcObject = stream; await $('cam').play();
     camShow(true);
-    camMsg('部品を枠の中に入れて「撮影する」を押します（部品だけを写す）。');
+    camMsg('部品を枠の中に入れます。自動判定がオンなら、静止すると自動で撮影・判定します（オフなら「撮影する」を押します）。');
+    watchStart();
     // 複数カメラがあるときは選べるようにする（許可後でないと名前が出ない）
     const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d=> d.kind === 'videoinput');
     const sel = $('camSel'); const cur = stream.getVideoTracks()[0].getSettings().deviceId;
@@ -321,9 +368,10 @@ $('camOff').onclick = stopCam;
 $('camSel').onchange = (e)=> startCam(e.target.value);
 document.addEventListener('visibilitychange', ()=>{ if (document.hidden) stopCam(); });
 
-$('snap').onclick = ()=>{
+$('snap').onclick = ()=> snapNow();
+function snapNow(){
   const v = $('cam');
-  if (!v.videoWidth){ camMsg('映像がまだ出ていません。少し待ってください。'); return; }
+  if (!v.videoWidth){ camMsg('映像がまだ出ていません。少し待ってください。'); return false; }
   const s = Math.min(1, 1024 / Math.max(v.videoWidth, v.videoHeight));
   const c = document.createElement('canvas');
   c.width = Math.round(v.videoWidth * s); c.height = Math.round(v.videoHeight * s);
@@ -335,15 +383,105 @@ $('snap').onclick = ()=>{
   updateGo();
   if ($('auto').checked){
     if (!$('go').disabled) $('go').click();
-    else camMsg('撮影しました。品番・見本・「正しい部品／違う部品」を選ぶと、判定できます。');
+    else camMsg('撮影しました。品番と見本の写真を登録すると、判定できます。');
   }
-};
+  return true;
+}
 
-function expValue(){ const r = document.querySelector('input[name=exp]:checked'); return r ? r.value : ''; }
+/* ============ 部品が映ったら自動で撮影・判定（ボタン不要） ============
+   仕組み：映像を小さく縮めて「空の状態」と比べ、部品が置かれて静止したら1回だけ撮影・判定します。
+   部品を外して空に戻るまで次の判定はしません（二重判定・API無駄づかいの防止）。 */
+const W_W = 64, W_H = 48;
+const SENS = {hi: {px: 18, frac: 0.015}, mid: {px: 25, frac: 0.04}, lo: {px: 35, frac: 0.09}};
+const W_STABLE_MS = 900;   // 部品が静止してから撮るまで
+const W_LEAVE_MS = 700;    // 空に戻ったと見なすまで
+const W_COOLDOWN_MS = 2500; // 判定の最短間隔（無料枠の保護）
+let wTimer = null, wState = 'init', wRef = null, wPrev = null, wStableSince = 0, wEmptySince = 0, wLastJudge = 0, wInitSince = 0;
+const wCv = document.createElement('canvas'); wCv.width = W_W; wCv.height = W_H;
+const wCx = wCv.getContext('2d', {willReadFrequently: true});
+function wFrame(){
+  const v = $('cam'); if (!v.videoWidth) return null;
+  // 点線の枠の中（中央76%）だけを見る
+  const sx = v.videoWidth * 0.12, sy = v.videoHeight * 0.12, sw = v.videoWidth * 0.76, sh = v.videoHeight * 0.76;
+  wCx.drawImage(v, sx, sy, sw, sh, 0, 0, W_W, W_H);
+  const d = wCx.getImageData(0, 0, W_W, W_H).data, g = new Uint8Array(W_W * W_H);
+  for (let i = 0, j = 0; i < d.length; i += 4, j++) g[j] = (d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10;
+  return g;
+}
+function wDiff(a, b, th){  // しきい値を超えて違う画素の割合
+  let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > th) n++;
+  return n / a.length;
+}
+function wSet(cls, text){ const e = $('watchSt'); e.className = 'watchSt ' + cls; e.textContent = text; }
+function watchStop(){ if (wTimer){ clearInterval(wTimer); wTimer = null; } wState = 'init'; wRef = wPrev = null; wSet('w0', '自動判定：オフ'); }
+function watchStart(){
+  if (wTimer){ clearInterval(wTimer); wTimer = null; }
+  wState = 'init'; wRef = wPrev = null; wInitSince = Date.now();
+  if (!$('watch').checked){ wSet('w0', '自動判定：オフ（「撮影する」ボタンで撮ります）'); return; }
+  wSet('w1', '準備中…何も置かずに待ってください');
+  wTimer = setInterval(watchTick, 150);
+}
+function wBeep(kind){
+  if (!$('beep').checked) return;
+  try {
+    const ac = window._ac || (window._ac = new (window.AudioContext || window.webkitAudioContext)());
+    const o = ac.createOscillator(), g = ac.createGain(); o.connect(g); g.connect(ac.destination);
+    const f = kind === 'OK' ? [880] : kind === 'NG' ? [300, 300, 300] : [600, 450];
+    const t0 = ac.currentTime; g.gain.value = 0.15;
+    o.type = 'square'; f.forEach((hz, i)=> o.frequency.setValueAtTime(hz, t0 + i * 0.22));
+    o.start(t0); o.stop(t0 + f.length * 0.22 + (kind === 'OK' ? 0.2 : 0));
+  } catch(e){}
+}
+function watchTick(){
+  if (!stream) return;
+  const f = wFrame(); if (!f) return;
+  const now = Date.now(), sens = SENS[$('watchSens').value] || SENS.mid;
+  if (wState === 'init'){
+    // 映像が落ち着いたら「空の状態」として登録
+    if (wPrev && wDiff(f, wPrev, 12) < 0.01){ if (now - wInitSince > 1200){ wRef = f; wState = 'empty'; wEmptySince = now; wSet('w1', '待機中：部品を枠の中に置いてください'); } }
+    else wInitSince = now;
+    wPrev = f; return;
+  }
+  const present = wDiff(f, wRef, sens.px) > sens.frac;       // 空の状態と違う＝何か置かれた
+  const moving = wPrev ? wDiff(f, wPrev, 14) > 0.012 : true;  // 直前の映像と違う＝動いている
+  wPrev = f;
+  if (wState === 'empty'){
+    if (!present){ // 照明のゆっくりした変化に追従
+      for (let i = 0; i < wRef.length; i++) wRef[i] = wRef[i] * 0.9 + f[i] * 0.1;
+      wStableSince = 0; return;
+    }
+    if (moving){ wStableSince = 0; wSet('w2', '検知：部品を静かに置いてください…'); return; }
+    if (!wStableSince) wStableSince = now;
+    const left = W_STABLE_MS - (now - wStableSince);
+    wSet('w2', '検知：そのまま動かさないで… ' + Math.max(0, left / 1000).toFixed(1) + '秒');
+    if (left <= 0){
+      if (now - wLastJudge < W_COOLDOWN_MS) return;
+      wState = 'judged'; wLastJudge = now; wEmptySince = 0;
+      if (snapNow()){
+        if ($('go').disabled && !busy) wSet('w3', '撮影しました。品番と見本を登録すると判定できます。部品を外してください');
+        else { wSet('w1', '判定中…'); }
+      } else { wState = 'empty'; }
+    }
+    return;
+  }
+  if (wState === 'judged'){
+    if (busy){ wSet('w1', '判定中…'); return; }
+    if (!present){
+      if (!wEmptySince) wEmptySince = now;
+      if (now - wEmptySince > W_LEAVE_MS){ wState = 'empty'; wStableSince = 0; wSet('w1', '待機中：次の部品を枠の中に置いてください'); }
+    } else { wEmptySince = 0; wSet('w3', lastResultText() + '　→ 部品を外してください'); }
+  }
+}
+function lastResultText(){ const t = document.querySelector('#resultArea .result .t'); return t ? t.textContent.trim() : '判定済み'; }
+$('watch').onchange = ()=>{ if (stream) watchStart(); };
+$('watchSens').onchange = ()=>{ if (stream) watchStart(); };
+$('rebase').onclick = ()=>{ if (stream){ $('watch').checked = true; watchStart(); } };
+
+function expValue(){ const r = document.querySelector('input[name=exp]:checked'); return (r && r.value !== 'none') ? r.value : ''; }
 function updateGo(){
   const p = partNow();
   const mainN = samples.filter(s=>s.part === p && s.group === 'main').length;
-  $('go').disabled = busy || !(p && mainN > 0 && shotUrl && expValue());
+  $('go').disabled = busy || !(p && mainN > 0 && shotUrl);
 }
 
 /* ============ Geminiへ送る ============ */
@@ -351,6 +489,7 @@ function buildBody(p){
   const max = Math.max(1, Math.min(8, +$('maxSamples').value || 4));
   const mains = samples.filter(s=>s.part === p && s.group === 'main').slice(0, max);
   const sims = samples.filter(s=>s.part === p && s.group === 'sim').slice(0, max);
+  const rules = (rulesMap[p] || '').split('\n').map(x=>x.trim()).filter(Boolean);
   const parts = [];
   parts.push({text:
 `2種類の画像を見比べてください。
@@ -358,9 +497,12 @@ function buildBody(p){
 ・混同しやすい別の部品の見本（ある場合）
 ・撮影画像：いま作業台にある部品
 撮影画像の部品は、品番「${p}」の見本と同じ部品ですか。
-形状・刻印・穴やブラケットの位置・向きで判断してください。
+刻印・印字の文字や数字がある場合は、まずその文字を一文字ずつ読み取り、見本と一致するか確認してください（RとL、9Rと9Lのように、左右違いの文字に注意）。
+そのうえで、形状・穴やブラケットの位置・向きも確認してください。
 照明、明るさ、色味の違いは判断に使わないでください。
-迷うときは「unsure」にしてください。推測で「same」にしないでください。`});
+迷うときは「unsure」にしてください。推測で「same」にしないでください。
+「この品番の追加ルール」が書かれている場合は、ルールを優先してください。`});
+  if (rules.length) parts.push({text: '【この品番の追加ルール（必ず守ってください）】\n' + rules.map(r=>'・' + r).join('\n')});
   mains.forEach((s, i)=>{
     parts.push({text: `【見本${i+1}】品番「${p}」の正しい部品`});
     parts.push({inline_data: {mime_type: 'image/jpeg', data: b64(s.dataUrl)}});
@@ -373,7 +515,7 @@ function buildBody(p){
   parts.push({inline_data: {mime_type: 'image/jpeg', data: b64(shotUrl)}});
   parts.push({text:
 `次のJSONだけを返してください。
-{"judgement":"same または different または unsure","confidence":0から1の数,"reason":"20字以内の理由"}`});
+{"marking_sample":"見本で読み取った刻印（なければ空文字）","marking_shot":"撮影画像で読み取った刻印（なければ空文字）","judgement":"same または different または unsure","confidence":0から1の数,"reason":"20字以内の理由"}`});
   return {
     contents: [{role: 'user', parts}],
     generationConfig: {temperature: 0, responseMimeType: 'application/json'}
@@ -386,7 +528,8 @@ function parseJudge(text){
   if (Array.isArray(o)) o = o[0];
   if (!o || !['same','different','unsure'].includes(o.judgement)) return null;
   const c = Number(o.confidence);
-  return {judgement: o.judgement, confidence: isFinite(c) ? Math.max(0, Math.min(1, c)) : 0, reason: String(o.reason || '').slice(0, 60)};
+  return {judgement: o.judgement, confidence: isFinite(c) ? Math.max(0, Math.min(1, c)) : 0, reason: String(o.reason || '').slice(0, 60),
+    markS: String(o.marking_sample || '').slice(0, 30), markP: String(o.marking_shot || '').slice(0, 30)};
 }
 
 // 迷い・失敗はOKにしない（ポカヨケ）
@@ -434,8 +577,12 @@ $('go').onclick = async ()=>{
   }
   const ms = Math.round(performance.now() - t0);
   showResult(result, j, note, ms, p);
-  addLog({time: new Date().toLocaleString('ja-JP'), part: p, exp, judgement: j ? j.judgement : 'error',
-    conf: j ? j.confidence : '', reason: j ? j.reason : note, result, ms, model: $('model').value.trim(), thr});
+  const rec = {time: new Date().toLocaleString('ja-JP'), part: p, exp, judgement: j ? j.judgement : 'error',
+    conf: j ? j.confidence : '', reason: j ? j.reason : note, result, ms, model: $('model').value.trim(), thr,
+    markS: j ? j.markS : '', markP: j ? j.markP : '', correct: '', note: ''};
+  addLog(rec);
+  showCorrect(rec, shotUrl);
+  wBeep(result);
   busy = false; updateGo();
 };
 
@@ -447,7 +594,7 @@ function showResult(result, j, note, ms, p){
   const t = document.createElement('div'); t.className = 't';
   t.textContent = result === 'OK' ? '✅ OK：同じ部品です' : result === 'NG' ? '❌ NG：違う部品です' : '⚠ 判断できません（OKにはしません）';
   const d = document.createElement('div'); d.className = 'd';
-  d.textContent = (j ? ('自信 ' + j.confidence.toFixed(2) + '　理由：' + j.reason + '　') : '') + (note ? note + '　' : '') + '（' + (ms / 1000).toFixed(1) + '秒）';
+  d.textContent = (j ? ('自信 ' + j.confidence.toFixed(2) + '　理由：' + j.reason + '　') : '') + (j && (j.markS || j.markP) ? ('刻印 見本：' + (j.markS || '－') + ' ／ 撮影：' + (j.markP || '－') + '　') : '') + (note ? note + '　' : '') + '（' + (ms / 1000).toFixed(1) + '秒）';
   box.append(t, d);
   const pair = document.createElement('div'); pair.className = 'pair';
   const first = samples.find(s=>s.part === p && s.group === 'main');
@@ -464,41 +611,92 @@ function saveLog(){ try { localStorage.setItem('gtrial_log', JSON.stringify(log)
 function addLog(r){ log.push(r); saveLog(); drawLog(); }
 $('clearLog').onclick = ()=>{ if (confirm('記録をすべて消します。よいですか？')){ log = []; saveLog(); drawLog(); } };
 
+/* ---- 正解と内容を入れる（判定のすぐ下に出す） ---- */
+function showCorrect(rec, shotCopy){
+  const box = document.createElement('div'); box.className = 'correct';
+  const h = document.createElement('h2'); h.textContent = '正解を入れてください（集計と改善に使います）';
+  const row = document.createElement('div'); row.className = 'row';
+  const bOk = document.createElement('button'); bOk.textContent = '正解：OK（正しい部品）'; bOk.style.background = '#1f9d55';
+  const bNg = document.createElement('button'); bNg.textContent = '正解：NG（違う部品）'; bNg.style.background = '#d62828';
+  const mark = ()=>{ bOk.style.outline = rec.correct === 'OK' ? '5px solid #222' : 'none'; bNg.style.outline = rec.correct === 'NG' ? '5px solid #222' : 'none'; };
+  bOk.onclick = ()=>{ rec.correct = 'OK'; saveLog(); drawLog(); mark(); };
+  bNg.onclick = ()=>{ rec.correct = 'NG'; saveLog(); drawLog(); mark(); };
+  row.append(bOk, bNg);
+  const row2 = document.createElement('div'); row2.className = 'row';
+  const inp = document.createElement('input'); inp.type = 'text'; inp.value = rec.note || '';
+  inp.placeholder = '内容（なぜOK／NGか。例：刻印の文字が同じならOK）'; inp.style.flex = '1'; inp.style.minWidth = '240px';
+  inp.oninput = ()=>{ rec.note = inp.value; saveLog(); };
+  inp.onchange = ()=>{ rec.note = inp.value; saveLog(); drawLog(); };
+  row2.appendChild(inp);
+  const row3 = document.createElement('div'); row3.className = 'row';
+  const info = document.createElement('div'); info.className = 'cap';
+  const bRule = document.createElement('button'); bRule.className = 'sub'; bRule.textContent = '内容を判定ルールに追加';
+  bRule.onclick = ()=>{ rec.note = inp.value; saveLog(); info.textContent = addRule(rec.part, rec.note) ? '判定ルールに追加しました（②の「判定ルール」で確認・直せます）。' : '内容が空です。'; };
+  const bSample = document.createElement('button'); bSample.className = 'sub'; bSample.textContent = 'この写真を見本に追加';
+  bSample.onclick = async ()=>{
+    if (!rec.correct){ info.textContent = '先に「正解」を選んでください（OK＝正しい部品の見本、NG＝混同しやすい別の部品の見本になります）。'; return; }
+    const group = rec.correct === 'OK' ? 'main' : 'sim';
+    await dbAdd({part: rec.part, group, simName: group === 'sim' ? $('simName').value.trim() : '', dataUrl: shotCopy});
+    await refreshSamples();
+    info.textContent = '見本に追加しました（' + (group === 'main' ? '正しい部品' : '混同しやすい別の部品') + '）。';
+  };
+  row3.append(bRule, bSample);
+  box.append(h, row, row2, row3, info);
+  $('resultArea').appendChild(box); mark();
+}
+
+/* ---- 集計（正解欄を基準にする） ---- */
+const truth = (r)=> r.correct || '';
 function drawLog(){
-  const bad = log.filter(r=>r.exp === 'bad'), good = log.filter(r=>r.exp === 'good');
-  const miss = bad.filter(r=>r.result === 'OK').length;
-  const caught = bad.filter(r=>r.result !== 'OK').length;
-  const falseStop = good.filter(r=>r.result === 'NG').length;
-  const goodOk = good.filter(r=>r.result === 'OK').length;
-  const yellow = log.filter(r=>r.result === 'YELLOW').length;
+  const lab = log.filter(r=>truth(r));
+  const miss = lab.filter(r=>truth(r) === 'NG' && r.result === 'OK').length;
+  const caught = lab.filter(r=>truth(r) === 'NG' && r.result !== 'OK').length;
+  const falseStop = lab.filter(r=>truth(r) === 'OK' && r.result === 'NG').length;
+  const goodOk = lab.filter(r=>truth(r) === 'OK' && r.result === 'OK').length;
+  const goodYellow = lab.filter(r=>truth(r) === 'OK' && r.result === 'YELLOW').length;
+  const rate = lab.length ? Math.round((goodOk + caught) / lab.length * 100) + '%' : '-';
   const avg = log.length ? (log.reduce((a, r)=>a + r.ms, 0) / log.length / 1000).toFixed(1) : '-';
   $('sum').innerHTML = '';
-  [['誤品を見逃した（OKにした）', miss, 'bad'], ['誤品を止めた（NG・黄）', caught, ''],
-   ['誤品テスト 合計', bad.length, ''], ['正しい部品をOKにした', goodOk, ''],
-   ['正しい部品を誤ってNG', falseStop, ''], ['黄色（判断不能）', yellow, ''], ['平均の判定時間（秒）', avg, '']].forEach(([k, v, c])=>{
+  [['誤品を見逃した（正解NGをOKにした）', miss, 'bad'], ['誤品を止めた（正解NGをNG・黄に）', caught, ''],
+   ['正しい部品をOKにした', goodOk, ''], ['正しい部品を誤ってNG', falseStop, ''],
+   ['正しい部品を黄色に', goodYellow, ''], ['正解どおりの率', rate, ''],
+   ['正解の入力済み', lab.length + '／' + log.length, ''], ['平均の判定時間（秒）', avg, '']].forEach(([k, v, c])=>{
     const d = document.createElement('div'); if (c) d.className = c;
     const b = document.createElement('b'); b.textContent = v; d.append(b, document.createTextNode(k)); $('sum').appendChild(d);
   });
   const tb = $('logTable'); tb.innerHTML = '';
   const hr = document.createElement('tr');
-  ['日時', '品番', '撮った部品', '判定', '自信', '理由', '結果', '秒'].forEach(h=>{ const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); });
+  ['日時', '品番', '撮る前の思い込み', '判定', '自信', '理由・刻印', '結果', '正解', '内容', 'ルール', '秒'].forEach(h=>{ const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); });
   tb.appendChild(hr);
   log.slice().reverse().forEach(r=>{
     const tr = document.createElement('tr');
-    if (r.exp === 'bad' && r.result === 'OK') tr.className = 'miss';
+    if (truth(r) === 'NG' && r.result === 'OK') tr.className = 'miss';
+    else if (truth(r) === 'OK' && r.result === 'NG') tr.className = 'fs';
     else if (r.result === 'YELLOW') tr.className = 'ye';
-    [r.time, r.part, r.exp === 'bad' ? '違う部品' : '正しい部品', r.judgement, r.conf === '' ? '' : Number(r.conf).toFixed(2), r.reason,
-     r.exp === 'bad' && r.result === 'OK' ? '見逃し！' : r.result, (r.ms / 1000).toFixed(1)].forEach(v=>{
-      const td = document.createElement('td'); td.textContent = v; tr.appendChild(td);
-    });
+    const cell = (node)=>{ const td = document.createElement('td'); if (typeof node === 'string') td.textContent = node; else td.appendChild(node); tr.appendChild(td); };
+    cell(r.time); cell(r.part); cell(r.exp === 'bad' ? '違う部品' : r.exp === 'good' ? '正しい部品' : '－');
+    cell(r.judgement); cell(r.conf === '' ? '' : Number(r.conf).toFixed(2));
+    cell((r.reason || '') + ((r.markS || r.markP) ? '［刻印 見本：' + (r.markS || '－') + '／撮影：' + (r.markP || '－') + '］' : ''));
+    cell(truth(r) === 'NG' && r.result === 'OK' ? '見逃し！' : (truth(r) === 'OK' && r.result === 'NG' ? '誤警報' : r.result));
+    const sel = document.createElement('select');
+    [['', '未入力'], ['OK', 'OK'], ['NG', 'NG']].forEach(([v, t])=>{ const o = document.createElement('option'); o.value = v; o.textContent = t; if ((r.correct || '') === v) o.selected = true; sel.appendChild(o); });
+    sel.onchange = ()=>{ r.correct = sel.value; saveLog(); drawLog(); };
+    cell(sel);
+    const ni = document.createElement('input'); ni.type = 'text'; ni.value = r.note || '';
+    ni.onchange = ()=>{ r.note = ni.value; saveLog(); };
+    cell(ni);
+    const br = document.createElement('button'); br.className = 'sub'; br.style.height = '32px'; br.style.fontSize = '12px'; br.style.padding = '0 8px'; br.textContent = '＋ルール';
+    br.onclick = ()=>{ r.note = ni.value; saveLog(); br.textContent = addRule(r.part, r.note) ? '追加済み' : '内容が空'; };
+    cell(br);
+    cell((r.ms / 1000).toFixed(1));
     tb.appendChild(tr);
   });
 }
 $('csv').onclick = ()=>{
-  const q = (v)=> '"' + String(v).replace(/"/g, '""') + '"';
-  const head = ['日時', '品番', '撮った部品', 'Gemini判定', '自信', '理由', '結果', 'ミリ秒', 'モデル', '自信の下限'];
-  const rows = log.map(r=>[r.time, r.part, r.exp === 'bad' ? '違う部品' : '正しい部品', r.judgement, r.conf, r.reason, r.result, r.ms, r.model, r.thr]);
-  const csv = '﻿' + [head, ...rows].map(a=>a.map(q).join(',')).join('\r\n');
+  const q = (v)=> '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const head = ['日時', '品番', '撮った部品', 'Gemini判定', '自信', '理由', '結果', '正解', '内容', 'ミリ秒', 'モデル', '自信の下限', '見本の刻印', '撮影の刻印'];
+  const rows = log.map(r=>[r.time, r.part, r.exp === 'bad' ? '違う部品' : r.exp === 'good' ? '正しい部品' : '', r.judgement, r.conf, r.reason, r.result, r.correct || '', r.note || '', r.ms, r.model, r.thr, r.markS || '', r.markP || '']);
+  const csv = '\ufeff' + [head, ...rows].map(a=>a.map(q).join(',')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
   const d = new Date(); const z = (n)=> String(n).padStart(2, '0');
@@ -507,6 +705,7 @@ $('csv').onclick = ()=>{
 };
 
 refreshSamples();
+loadRulesBox();
 drawLog();
 </script>
 </body>
