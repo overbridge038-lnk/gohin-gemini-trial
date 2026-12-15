@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>部品確認 Gemini試験 ver.2026.12.15-9</title>
+<title>部品確認 Gemini試験 ver.2026.12.15-10</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:"Meiryo","Yu Gothic",sans-serif;background:#eef1f4;color:#222;text-wrap:pretty}
@@ -178,7 +178,7 @@ td input[type=text],td select{height:36px;font-size:14px;min-width:90px}
 
 <script>
 'use strict';
-const VER = 'ver.2026.12.15-9';
+const VER = 'ver.2026.12.15-10';
 document.getElementById('ver').textContent = VER;
 
 /* ============ 端末内の見本保存（IndexedDB。キーは入れない） ============ */
@@ -500,7 +500,7 @@ function buildBody(p){
 刻印・印字の文字や数字がある場合は、まずその文字を一文字ずつ読み取り、見本と一致するか確認してください（RとL、9Rと9Lのように、左右違いの文字に注意）。
 そのうえで、部品そのものの形（穴の位置、ブラケットや折り曲げの位置と向き）を見本と比べてください。
 【置き方の扱い】撮影画像の部品が、見本に対して回転して置かれているだけなら（頭の中で回せば見本と同じ形になるなら）、同じ部品です。置き方・撮影角度の違いは判断に使わないでください。
-【鏡像の扱い】ただし、回転では重ならず、左右を反転（鏡に映す）しないと見本と重ならない形（左右対称の別部品）は、刻印が同じでも「別の部品」です。穴やブラケットの位置が左右逆になっていないか、必ず確かめてください。
+【アッセンブリ（組付け）の扱い】この部品は複数の部品が組み付けられた製品です。ブラケットなどの組み付けた部品が、本体のどちら側・どちらの端に付いているか（本体や刻印に対する相対的な位置と向き）を、見本と必ず比べてください。回転して置かれているだけなら同じですが、回しても重ならない（組付けの左右・前後・表裏が逆になっている、左右反転しないと重ならない）場合は、刻印が同じでも「別の部品（組付け違い）」で、different としてください。まず見本と撮影画像のそれぞれで、組み付け部品の位置を言葉で確認してから判断してください。
 照明、明るさ、色味の違いは判断に使わないでください。
 迷うときは「unsure」にしてください。推測で「same」にしないでください。
 「この品番の追加ルール」が書かれている場合は、ルールを優先してください。`});
@@ -517,7 +517,7 @@ function buildBody(p){
   parts.push({inline_data: {mime_type: 'image/jpeg', data: b64(shotUrl)}});
   parts.push({text:
 `次のJSONだけを返してください。
-{"marking_sample":"見本で読み取った刻印（なければ空文字）","marking_shot":"撮影画像で読み取った刻印（なければ空文字）","shape":"rotation_only（回せば見本と同じ形）または mirrored（左右反転でないと重ならない）または unknown","judgement":"same または different または unsure","confidence":0から1の数,"reason":"20字以内の理由"}`});
+{"marking_sample":"見本で読み取った刻印（なければ空文字）","marking_shot":"撮影画像で読み取った刻印（なければ空文字）","assembly":"same_layout（回せば見本と同じ組付け）または reversed（組付けが逆・左右反転）または unknown","assembly_note":"見本と撮影の組付け位置の違い（20字以内）","judgement":"same または different または unsure","confidence":0から1の数,"reason":"20字以内の理由"}`});
   return {
     contents: [{role: 'user', parts}],
     generationConfig: {temperature: 0, responseMimeType: 'application/json'}
@@ -532,15 +532,16 @@ function parseJudge(text){
   const c = Number(o.confidence);
   return {judgement: o.judgement, confidence: isFinite(c) ? Math.max(0, Math.min(1, c)) : 0, reason: String(o.reason || '').slice(0, 60),
     markS: String(o.marking_sample || '').slice(0, 30), markP: String(o.marking_shot || '').slice(0, 30),
-    shape: ['rotation_only','mirrored','unknown'].includes(o.shape) ? o.shape : 'unknown'};
+    shape: ['same_layout','reversed','unknown'].includes(o.assembly) ? o.assembly : 'unknown',
+    asmNote: String(o.assembly_note || '').slice(0, 40)};
 }
 
 // 迷い・失敗はOKにしない（ポカヨケ）
 function decide(j, thr){
   if (!j) return 'YELLOW';
   if (j.judgement === 'different') return 'NG';
-  // 「同じ」と言っても、左右反転の疑いがあれば止める（刻印が同じでも左右違い部品の見逃しを防ぐ）
-  if (j.judgement === 'same' && j.shape === 'mirrored') return 'YELLOW';
+  // 「同じ」と言っても、組付けが逆の疑いがあれば止める（刻印が同じでも組付け違いの見逃しを防ぐ）
+  if (j.judgement === 'same' && j.shape === 'reversed') return 'YELLOW';
   if (j.judgement === 'same' && j.confidence >= thr) return 'OK';
   return 'YELLOW';
 }
@@ -603,7 +604,7 @@ $('go').onclick = async ()=>{
   showResult(result, j, note, ms, p);
   const rec = {time: new Date().toLocaleString('ja-JP'), part: p, exp, judgement: j ? j.judgement : 'error',
     conf: j ? j.confidence : '', reason: j ? j.reason : note, result, ms, model: $('model').value.trim(), thr,
-    markS: j ? j.markS : '', markP: j ? j.markP : '', shape: j ? j.shape : '', correct: '', note: '',
+    markS: j ? j.markS : '', markP: j ? j.markP : '', shape: j ? j.shape : '', asmNote: j ? j.asmNote : '', correct: '', note: '',
     tries: lastCall.tries, tokIn: lastCall.tokIn, tokTh: lastCall.tokTh, nImg: lastCall.nImg};
   addLog(rec);
   showCorrect(rec, shotUrl);
@@ -619,7 +620,7 @@ function showResult(result, j, note, ms, p){
   const t = document.createElement('div'); t.className = 't';
   t.textContent = result === 'OK' ? '✅ OK：同じ部品です' : result === 'NG' ? '❌ NG：違う部品です' : '⚠ 判断できません（OKにはしません）';
   const d = document.createElement('div'); d.className = 'd';
-  d.textContent = (j ? ('自信 ' + j.confidence.toFixed(2) + '　理由：' + j.reason + '　') : '') + (j && j.shape === 'mirrored' ? '左右反転の疑い　' : '') + (j && (j.markS || j.markP) ? ('刻印 見本：' + (j.markS || '－') + ' ／ 撮影：' + (j.markP || '－') + '　') : '') + (note ? note + '　' : '') + '（' + (ms / 1000).toFixed(1) + '秒）';
+  d.textContent = (j ? ('自信 ' + j.confidence.toFixed(2) + '　理由：' + j.reason + '　') : '') + (j && j.shape === 'reversed' ? '組付けが逆の疑い　' : '') + (j && j.asmNote ? '組付け：' + j.asmNote + '　' : '') + (j && (j.markS || j.markP) ? ('刻印 見本：' + (j.markS || '－') + ' ／ 撮影：' + (j.markP || '－') + '　') : '') + (note ? note + '　' : '') + '（' + (ms / 1000).toFixed(1) + '秒）';
   box.append(t, d);
   const pair = document.createElement('div'); pair.className = 'pair';
   const first = samples.find(s=>s.part === p && s.group === 'main');
@@ -719,8 +720,8 @@ function drawLog(){
 }
 $('csv').onclick = ()=>{
   const q = (v)=> '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-  const head = ['日時', '品番', '撮った部品', 'Gemini判定', '自信', '理由', '結果', '正解', '内容', 'ミリ秒', 'モデル', '自信の下限', '見本の刻印', '撮影の刻印', '試行回数', '入力トークン', '思考トークン', '送信画像数', '形の判定'];
-  const rows = log.map(r=>[r.time, r.part, r.exp === 'bad' ? '違う部品' : r.exp === 'good' ? '正しい部品' : '', r.judgement, r.conf, r.reason, r.result, r.correct || '', r.note || '', r.ms, r.model, r.thr, r.markS || '', r.markP || '', r.tries || '', r.tokIn, r.tokTh, r.nImg, r.shape || '']);
+  const head = ['日時', '品番', '撮った部品', 'Gemini判定', '自信', '理由', '結果', '正解', '内容', 'ミリ秒', 'モデル', '自信の下限', '見本の刻印', '撮影の刻印', '試行回数', '入力トークン', '思考トークン', '送信画像数', '組付けの判定', '組付けメモ'];
+  const rows = log.map(r=>[r.time, r.part, r.exp === 'bad' ? '違う部品' : r.exp === 'good' ? '正しい部品' : '', r.judgement, r.conf, r.reason, r.result, r.correct || '', r.note || '', r.ms, r.model, r.thr, r.markS || '', r.markP || '', r.tries || '', r.tokIn, r.tokTh, r.nImg, r.shape || '', r.asmNote || '']);
   const csv = '\ufeff' + [head, ...rows].map(a=>a.map(q).join(',')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
